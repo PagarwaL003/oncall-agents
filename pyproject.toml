@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "A multi-agent incident responder built on MCP"
 readme = "README.md"
 requires-python = ">=3.12"
+license = "MIT"
 dependencies = [
     "httpx>=0.28",
     "mcp[cli]>=2.3,<3",

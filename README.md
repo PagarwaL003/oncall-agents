@@ -425,3 +425,7 @@ Worth knowing if you follow older tutorials:
     servers clean it with `inspect.cleandoc`.
 - **Ollama's Python client** keeps only `type`, `description`, `enum` and `items` of each tool
   parameter, so ranges and units must be in the descriptions.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

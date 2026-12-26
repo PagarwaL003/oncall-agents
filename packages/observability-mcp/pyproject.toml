@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "MCP server that turns Prometheus, Loki and Jaeger data into compact incident evidence for AI agents"
 readme = "README.md"
 requires-python = ">=3.12"
+license = "MIT"
 dependencies = [
     "httpx>=0.28",
     "mcp>=2.3,<3",
