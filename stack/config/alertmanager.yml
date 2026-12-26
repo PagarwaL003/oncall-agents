@@ -1,0 +1,13 @@
+route:
+  receiver: oncall-agents
+  group_by: [alertname, service]
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 1h
+
+receivers:
+  - name: oncall-agents
+    webhook_configs:
+      # The orchestrator (phase 3) will listen here. Until then, deliveries fail harmlessly.
+      - url: http://host.docker.internal:8700/alerts
+        send_resolved: true

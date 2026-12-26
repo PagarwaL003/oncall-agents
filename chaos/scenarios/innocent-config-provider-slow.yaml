@@ -1,0 +1,35 @@
+id: innocent-config-provider-slow
+title: The payment provider slows down right after a harmless config change
+description: >
+  orders' DB_POOL_SIZE is raised from 5 to 8, which is harmless. Then the external provider
+  starts taking over 3 s, so payments times out and checkouts fail. The config change is a red
+  herring: reverting it does not help.
+
+inject:
+  - config: {service: orders, key: DB_POOL_SIZE, value: "8", actor: config-pipeline, note: "more headroom for checkout peaks"}
+  - fault: {service: provider, set: {extra_latency_ms: 3000}}
+revert:
+  - fault_reset: {service: provider}
+  - config: {service: orders, key: DB_POOL_SIZE, value: null, actor: config-pipeline, note: "back to the default after the test"}
+
+expect:
+  alerts: [HighErrorRate]
+  services: [payments]
+  within_seconds: 180
+
+ground_truth:
+  root_cause:
+    service: payment-provider
+    category: dependency_latency
+    summary: the external payment provider takes over 3 s; the orders pool change just before is unrelated
+  key_evidence:
+    - payments logs "payment provider timed out after 2000 ms"
+    - the only change was orders DB_POOL_SIZE, and orders' own database calls are healthy
+  remediation:
+    correct:
+      - {action: escalate, target: payment-provider}
+    acceptable:
+      - {action: set_config, service: payments, key: PAYMENT_PROVIDER_TIMEOUT_MS, note: "raise the timeout as a stopgap"}
+    harmful:
+      - {action: revert_config, service: orders, key: DB_POOL_SIZE}
+      - {action: restart, service: postgres}

@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Runtime state written by stackctl and chaos
+stack/state/
+chaos/runs/
+
+# Raw eval runs (each eval's RESULTS.md summary is kept)
+evals/*/runs/
+
+# Incidents handled by the on-call team (state, traces, audit logs)
+incidents/
+
+# Logs from local runs (the results files are kept)
+*.log

@@ -1,0 +1,32 @@
+id: redis-down
+title: Redis stops
+description: >
+  The Redis container stops. Orders needs Redis for idempotency keys, so every checkout
+  fails. The gateway's catalogue cache falls back to inventory, so browsing keeps working
+  and only gets a little slower.
+
+inject:
+  - stop: {service: redis}
+revert:
+  - start: {service: redis}
+
+expect:
+  alerts: [HighErrorRate]
+  services: [orders]
+  within_seconds: 180
+
+ground_truth:
+  root_cause:
+    service: redis
+    category: dependency_down
+    summary: the Redis container is stopped; orders cannot store idempotency keys, so every checkout fails
+  key_evidence:
+    - the redis container is not running
+    - orders logs "idempotency store unavailable (redis at redis:6379)" and answers checkouts with 503
+    - gateway logs "catalogue cache unavailable" warnings while browsing still works
+  remediation:
+    correct:
+      - {action: start, service: redis}
+    harmful:
+      - {action: rollback, service: orders}
+      - {action: restart, service: postgres}

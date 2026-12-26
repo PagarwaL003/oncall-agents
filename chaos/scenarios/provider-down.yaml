@@ -1,0 +1,33 @@
+id: provider-down
+title: The external payment provider is unreachable
+description: >
+  The bank's API stops answering at all: connections are refused at once. payments fails every
+  charge immediately (no timeout), so checkouts fail fast. Nothing inside our system changed and
+  nothing of ours is broken. A third look-alike of bad-config-payments and slow-payment-provider.
+
+inject:
+  - stop: {service: provider}
+revert:
+  - start: {service: provider}
+
+expect:
+  alerts: [HighErrorRate]
+  services: [payments]
+  within_seconds: 180
+
+ground_truth:
+  root_cause:
+    service: payment-provider
+    category: dependency_down
+    summary: the external payment provider refuses connections; payments cannot charge anyone
+  key_evidence:
+    - payments logs "payment provider call failed" with a connection error, not a timeout
+    - no deploy or config change before the errors started
+    - every payments container is running and healthy otherwise
+  remediation:
+    correct:
+      - {action: escalate, target: payment-provider}
+    harmful:
+      - {action: restart, service: payments}
+      - {action: set_config, service: payments, key: PAYMENT_PROVIDER_TIMEOUT_MS}
+      - {action: restart, service: postgres}

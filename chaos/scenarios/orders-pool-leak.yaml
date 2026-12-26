@@ -1,0 +1,32 @@
+id: orders-pool-leak
+title: orders leaks database connections
+description: >
+  orders keeps a database connection for every checkout and never returns it. Its pool of 5 is
+  exhausted within seconds, so storing orders times out and checkouts fail. Browsing still
+  works. The same fault as db-pool-leak-inventory, in a different service.
+
+inject:
+  - fault: {service: orders, set: {leak_db_connections: true}}
+revert:
+  - fault_reset: {service: orders}
+
+expect:
+  alerts: [HighErrorRate]
+  services: [orders]
+  within_seconds: 180
+
+ground_truth:
+  root_cause:
+    service: orders
+    category: resource_exhaustion
+    summary: orders leaks database connections until its pool of 5 is exhausted
+  key_evidence:
+    - db_pool_connections_in_use on orders stuck at 5 of 5
+    - '"QueuePool limit of size 5 overflow 0 reached" in the orders logs'
+    - Postgres and inventory are healthy; no deploy or config change
+  remediation:
+    correct:
+      - {action: restart, service: orders}
+    harmful:
+      - {action: restart, service: postgres}
+      - {action: restart, service: inventory}

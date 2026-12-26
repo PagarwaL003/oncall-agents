@@ -1,0 +1,63 @@
+{
+  "uid": "shop-overview",
+  "title": "Shop overview",
+  "tags": ["oncall"],
+  "timezone": "browser",
+  "refresh": "10s",
+  "time": {"from": "now-30m", "to": "now"},
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "id": 1, "type": "timeseries", "title": "Requests per second",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "sum by (service) (rate(http_requests_total[1m]))", "legendFormat": "{{service}}"}]
+    },
+    {
+      "id": 2, "type": "timeseries", "title": "Share of requests failing (5xx)",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "sum by (service) (rate(http_requests_total{status=~\"5..\"}[1m])) / sum by (service) (rate(http_requests_total[1m]))", "legendFormat": "{{service}}"}]
+    },
+    {
+      "id": 3, "type": "timeseries", "title": "p95 latency",
+      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "s", "min": 0}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "histogram_quantile(0.95, sum by (service, le) (rate(http_request_duration_seconds_bucket[1m])))", "legendFormat": "{{service}}"}]
+    },
+    {
+      "id": 4, "type": "timeseries", "title": "Payment provider calls by outcome",
+      "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "reqps", "min": 0}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "sum by (outcome) (rate(payment_provider_requests_total[1m]))", "legendFormat": "{{outcome}}"}]
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "Inventory database connections",
+      "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"min": 0}, "overrides": []},
+      "targets": [
+        {"refId": "A", "expr": "db_pool_connections_in_use{service=\"inventory\"}", "legendFormat": "in use"},
+        {"refId": "B", "expr": "db_pool_size{service=\"inventory\"}", "legendFormat": "pool size"}
+      ]
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Memory (resident)",
+      "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "bytes", "min": 0}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "process_resident_memory_bytes{job=\"shop\"}", "legendFormat": "{{service}}"}]
+    },
+    {
+      "id": 7, "type": "logs", "title": "Warnings and errors",
+      "gridPos": {"x": 0, "y": 24, "w": 24, "h": 10},
+      "datasource": {"type": "loki", "uid": "loki"},
+      "options": {"showTime": true, "wrapLogMessage": true, "sortOrder": "Descending"},
+      "targets": [{"refId": "A", "expr": "{service_name=~\"gateway|orders|payments|inventory\"} | detected_level=~\"warn|error\""}]
+    }
+  ]
+}

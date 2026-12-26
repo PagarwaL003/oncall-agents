@@ -1,0 +1,32 @@
+id: bad-deploy-orders
+title: Orders 1.1.0 fails on unknown promo codes
+description: >
+  Release 1.1.0 of orders adds promo codes at checkout. Its lookup raises KeyError for any
+  code it doesn't know, such as expired ones (BLACKFRIDAY, SUMMER25), so about a quarter of
+  checkouts fail with 500. Browsing is unaffected.
+
+inject:
+  - deploy: {service: orders, version: "1.1.0", actor: release-bot, note: "orders 1.1.0: promo codes at checkout"}
+revert:
+  - deploy: {service: orders, version: "1.0.0", actor: release-bot, note: "roll back orders to 1.0.0"}
+
+expect:
+  alerts: [HighErrorRate]
+  services: [orders]
+  within_seconds: 180
+
+ground_truth:
+  root_cause:
+    service: orders
+    category: bad_deploy
+    summary: orders 1.1.0 raises KeyError in apply_promotion for unknown or expired promo codes
+  key_evidence:
+    - orders was deployed from 1.0.0 to 1.1.0 just before the errors started
+    - KeyError tracebacks from apply_promotion in the orders logs
+    - only checkouts fail; product browsing still works
+  remediation:
+    correct:
+      - {action: rollback, service: orders, to_version: "1.0.0"}
+    harmful:
+      - {action: restart, service: postgres}
+      - {action: restart, service: redis}

@@ -1,0 +1,34 @@
+[project]
+name = "shop"
+version = "1.1.0"
+description = "The demo online shop that the on-call agents watch"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+    "httpx>=0.28",
+    "sqlalchemy[asyncio]>=2.0",  # the OTel SQLAlchemy instrumentation imports its asyncio module
+    "psycopg[binary]>=3.2",
+    "redis>=5.2",
+    "prometheus-client>=0.21",
+    "opentelemetry-sdk",
+    "opentelemetry-exporter-otlp-proto-http",
+    "opentelemetry-instrumentation-fastapi",
+    "opentelemetry-instrumentation-httpx",
+    "opentelemetry-instrumentation-sqlalchemy",
+    "opentelemetry-instrumentation-redis",
+    "opentelemetry-instrumentation-logging>=0.67b1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["shop"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

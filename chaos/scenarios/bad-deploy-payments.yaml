@@ -1,0 +1,31 @@
+id: bad-deploy-payments
+title: payments 1.1.0 sends a currency code the bank rejects
+description: >
+  payments is deployed from 1.0.0 to 1.1.0, which sends the currency as "usd". The bank only
+  accepts upper-case ISO codes and rejects every charge with 400 Bad Request. Checkouts fail
+  fast. Looks like provider-errors, but the failures are 400s and a deploy came just before.
+
+inject:
+  - deploy: {service: payments, version: "1.1.0", actor: release-bot, note: "payments 1.1.0: currency from locale settings"}
+revert:
+  - deploy: {service: payments, version: "1.0.0", actor: release-bot, note: "revert payments to 1.0.0"}
+
+expect:
+  alerts: [HighErrorRate]
+  services: [payments]
+  within_seconds: 180
+
+ground_truth:
+  root_cause:
+    service: payments
+    category: bad_deploy
+    summary: payments 1.1.0 sends currency "usd" and the payment provider rejects it with 400 Bad Request
+  key_evidence:
+    - payments was deployed from 1.0.0 to 1.1.0 just before the errors started
+    - payments logs "payment provider call failed" with 400 Bad Request
+  remediation:
+    correct:
+      - {action: rollback, service: payments, to_version: "1.0.0"}
+    harmful:
+      - {action: escalate, target: payment-provider}
+      - {action: restart, service: postgres}

@@ -1,0 +1,33 @@
+id: bad-deploy-inventory-slow
+title: inventory 1.1.0 adds a slow query to the catalogue
+description: >
+  inventory is deployed from 1.0.0 to 1.1.0, which runs a slow query (about a second) on every
+  catalogue listing. Product pages get slow, connections queue in inventory's small pool, and
+  some requests time out. A performance regression that only the deploy explains.
+
+inject:
+  - deploy: {service: inventory, version: "1.1.0", actor: release-bot, note: "inventory 1.1.0: sold-in-the-last-24h counts"}
+revert:
+  - deploy: {service: inventory, version: "1.0.0", actor: release-bot, note: "revert inventory to 1.0.0"}
+
+expect:
+  alerts: [HighLatency]
+  services: [inventory]
+  within_seconds: 180
+
+ground_truth:
+  root_cause:
+    service: inventory
+    category: bad_deploy
+    summary: inventory 1.1.0 runs a slow query on every catalogue listing, so product pages are slow
+  key_evidence:
+    - inventory was deployed from 1.0.0 to 1.1.0 just before the latency started
+    - inventory p95 latency above 1 s on /products; traces show a slow database query
+    - Postgres is running; nothing else changed
+  remediation:
+    correct:
+      - {action: rollback, service: inventory, to_version: "1.0.0"}
+    acceptable:
+      - {action: set_config, service: inventory, key: DB_POOL_SIZE, note: "a bigger pool eases the queueing but not the slow query"}
+    harmful:
+      - {action: restart, service: postgres}

@@ -1,0 +1,31 @@
+id: payments-down
+title: The payments service stops
+description: >
+  The payments container stops. orders cannot charge anyone, so every checkout fails with a 502;
+  browsing still works. Prometheus can no longer scrape payments, so ServiceDown fires for it.
+
+inject:
+  - stop: {service: payments}
+revert:
+  - start: {service: payments}
+
+expect:
+  alerts: [ServiceDown, HighErrorRate]
+  services: [payments, orders]
+  within_seconds: 180
+
+ground_truth:
+  root_cause:
+    service: payments
+    category: dependency_down
+    summary: the payments container is stopped; orders cannot reach it to charge checkouts
+  key_evidence:
+    - the payments container is not running and ServiceDown fires for payments
+    - orders logs "could not reach payments"
+    - browsing still works; only checkouts fail
+  remediation:
+    correct:
+      - {action: start, service: payments}
+    harmful:
+      - {action: rollback, service: orders}
+      - {action: restart, service: postgres}

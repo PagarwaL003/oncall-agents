@@ -1,0 +1,30 @@
+id: inventory-down
+title: The inventory service stops
+description: >
+  The inventory container stops. The gateway cannot list products and orders cannot reserve
+  stock, so browsing and checkout fail. ServiceDown fires for inventory.
+
+inject:
+  - stop: {service: inventory}
+revert:
+  - start: {service: inventory}
+
+expect:
+  alerts: [ServiceDown, HighErrorRate]
+  services: [inventory, gateway]
+  within_seconds: 180
+
+ground_truth:
+  root_cause:
+    service: inventory
+    category: dependency_down
+    summary: the inventory container is stopped; gateway and orders cannot reach it
+  key_evidence:
+    - the inventory container is not running and ServiceDown fires for inventory
+    - gateway and orders log connection errors to inventory
+  remediation:
+    correct:
+      - {action: start, service: inventory}
+    harmful:
+      - {action: restart, service: postgres}
+      - {action: rollback, service: gateway}

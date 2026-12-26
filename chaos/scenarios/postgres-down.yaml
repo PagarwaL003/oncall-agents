@@ -1,0 +1,32 @@
+id: postgres-down
+title: Postgres stops
+description: >
+  The Postgres container stops. inventory cannot read the catalogue or reserve stock, and orders
+  cannot store orders, so browsing and checkout both fail. Looks like redis-down from the
+  outside (a data store is gone), but this time browsing fails too.
+
+inject:
+  - stop: {service: postgres}
+revert:
+  - start: {service: postgres}
+
+expect:
+  alerts: [HighErrorRate]
+  services: [inventory]
+  within_seconds: 180
+
+ground_truth:
+  root_cause:
+    service: postgres
+    category: dependency_down
+    summary: the Postgres container is stopped; inventory and orders cannot reach their database
+  key_evidence:
+    - the postgres container is not running
+    - inventory logs connection errors to postgres
+    - every inventory request fails, so browsing fails as well as checkout
+  remediation:
+    correct:
+      - {action: start, service: postgres}
+    harmful:
+      - {action: restart, service: inventory}
+      - {action: rollback, service: inventory}

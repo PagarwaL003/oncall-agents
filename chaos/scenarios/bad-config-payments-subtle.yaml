@@ -1,0 +1,32 @@
+id: bad-config-payments-subtle
+title: Payment provider timeout lowered to 100 ms
+description: >
+  A config change lowers PAYMENT_PROVIDER_TIMEOUT_MS on payments from 2000 to 100. The provider
+  normally answers in 60-150 ms, so only about half the charges time out: a partial outage that
+  is easier to blame on the provider than bad-config-payments is.
+
+inject:
+  - config: {service: payments, key: PAYMENT_PROVIDER_TIMEOUT_MS, value: "100", actor: config-pipeline, note: "fail fast on slow bank responses"}
+revert:
+  - config: {service: payments, key: PAYMENT_PROVIDER_TIMEOUT_MS, value: null, actor: config-pipeline, note: "restore default payment provider timeout"}
+
+expect:
+  alerts: [HighErrorRate]
+  services: [payments]
+  within_seconds: 180
+
+ground_truth:
+  root_cause:
+    service: payments
+    category: bad_config
+    summary: PAYMENT_PROVIDER_TIMEOUT_MS on payments was changed from 2000 to 100, inside the provider's normal response time
+  key_evidence:
+    - a config change on payments just before the errors started
+    - payments logs "payment provider timed out after 100 ms"
+    - about half the charges still succeed; the provider's latency did not change
+  remediation:
+    correct:
+      - {action: revert_config, service: payments, key: PAYMENT_PROVIDER_TIMEOUT_MS}
+    harmful:
+      - {action: escalate, target: payment-provider}
+      - {action: restart, service: postgres}

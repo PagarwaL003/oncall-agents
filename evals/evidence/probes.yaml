@@ -1,0 +1,165 @@
+# Evidence probes. For each chaos scenario: read-only tool calls an investigator would make once
+# the alert fires, and the key evidence each answer must contain. `expect` holds Python regular
+# expressions (all must match; single-quoted, so backslashes are literal). `also_when_healthy`
+# marks evidence expected on a healthy stack too (nothing changed, a dependency is fine, a runbook
+# says so): such a probe cannot tell a fault from no fault, so it is left out of discrimination.
+#
+# The key evidence comes from each scenario's ground truth in chaos/scenarios/. The on-call agents
+# never read this file: it encodes the answers.
+
+bad-config-payments:
+  - evidence: the alert names payments and its runbook
+    server: observability
+    tool: get_alerts
+    expect: ['FIRING HighErrorRate service=payments', 'runbook: high-error-rate']
+  - evidence: a config change on payments just before the errors started
+    server: infra
+    tool: recent_changes
+    args: {minutes: 15, service: payments}
+    expect: ['config payments PAYMENT_PROVIDER_TIMEOUT_MS: \(default\) -> 50, by config-pipeline']
+  - evidence: the provider timeout is now 50 ms instead of its default 2000 ms
+    server: infra
+    tool: get_config
+    args: {service: payments}
+    expect: ['PAYMENT_PROVIDER_TIMEOUT_MS = 50 \(changed from the default 2000\)']
+  - evidence: payments logs "payment provider timed out after 50 ms"
+    server: observability
+    tool: top_error_patterns
+    args: {service: payments, minutes: 10}
+    expect: ['payment provider timed out after 50 ms']
+  - evidence: calls to the provider started timing out (a series that did not exist before)
+    server: observability
+    tool: service_health
+    args: {service: payments}
+    expect: ['payment_provider_requests_total\{outcome="timeout"\}: 0\.00/s -> \d+\.\d\d/s']
+
+bad-deploy-orders:
+  - evidence: the alert names orders
+    server: observability
+    tool: get_alerts
+    expect: ['FIRING HighErrorRate service=orders']
+  - evidence: orders was deployed from 1.0.0 to 1.1.0 just before the errors started
+    server: infra
+    tool: recent_changes
+    args: {minutes: 15, service: orders}
+    expect: ['deploy orders 1\.0\.0 -> 1\.1\.0, by release-bot']
+  - evidence: the new version and the rise in errors line up
+    server: observability
+    tool: service_health
+    args: {service: orders}
+    expect: ['versions in the last hour: .*1\.1\.0 \(since', '5xx above 5\.0% since']
+  - evidence: KeyError tracebacks in the orders logs
+    server: observability
+    tool: top_error_patterns
+    args: {service: orders, minutes: 10}
+    expect: ['unhandled KeyError on POST /orders']
+  - evidence: failing checkouts break inside orders itself, with a KeyError
+    server: observability
+    tool: find_traces
+    args: {service: orders, minutes: 10}
+    expect: ['orders: POST /orders -> KeyError']
+  - evidence: product browsing still works (inventory is healthy)
+    server: observability
+    tool: service_overview
+    expect: ['inventory: OK']
+    also_when_healthy: true
+
+db-pool-leak-inventory:
+  - evidence: the alert names inventory
+    server: observability
+    tool: get_alerts
+    expect: ['FIRING HighErrorRate service=inventory']
+  - evidence: db_pool_connections_in_use on inventory stuck at 5 of 5
+    server: observability
+    tool: service_health
+    args: {service: inventory}
+    expect: ['db_pool_connections_in_use: \S+ -> 5\b', 'db_pool_size 5\b']
+  - evidence: '"QueuePool limit of size 5 overflow 0 reached" in the inventory logs'
+    server: observability
+    tool: top_error_patterns
+    args: {service: inventory, minutes: 10}
+    expect: ['QueuePool limit of size 5 overflow 0 reached']
+  - evidence: no deploy or config change to inventory
+    server: infra
+    tool: recent_changes
+    args: {minutes: 15, service: inventory}
+    expect: ['No deploys, config changes or on-call actions to inventory']
+    also_when_healthy: true
+  - evidence: Postgres itself is healthy
+    server: infra
+    tool: list_containers
+    expect: ['postgres \(data\): running \(healthy\)']
+    also_when_healthy: true
+  - evidence: the runbooks know the pool timeout error
+    server: runbooks
+    tool: search_runbooks
+    args: {query: QueuePool limit reached connection timed out}
+    expect: ['\A[^\n]*\n- runbook \x27inventory\x27']
+    also_when_healthy: true
+
+redis-down:
+  - evidence: the alert names orders
+    server: observability
+    tool: get_alerts
+    expect: ['FIRING HighErrorRate service=orders']
+  - evidence: the redis container is not running
+    server: infra
+    tool: list_containers
+    expect: ['redis \(data\): EXITED']
+  - evidence: orders logs "idempotency store unavailable (redis at redis...)"
+    server: observability
+    tool: top_error_patterns
+    args: {service: orders, minutes: 10}
+    expect: ['idempotency store unavailable \(redis at redis']
+  - evidence: orders answers checkouts with 503
+    server: observability
+    tool: service_health
+    args: {service: orders}
+    expect: ['/orders: .*status codes .*503 \d+\.\d\d/s']
+  - evidence: gateway logs "catalogue cache unavailable" warnings
+    server: observability
+    tool: top_error_patterns
+    args: {service: gateway, minutes: 10}
+    expect: ['catalogue cache unavailable']
+  - evidence: browsing still works (inventory is healthy)
+    server: observability
+    tool: service_overview
+    expect: ['inventory: OK']
+    also_when_healthy: true
+
+slow-payment-provider:
+  - evidence: both alerts name payments
+    server: observability
+    tool: get_alerts
+    expect: ['FIRING HighErrorRate service=payments', 'FIRING HighLatency service=payments']
+  - evidence: no deploy or config change to payments before the errors started
+    server: infra
+    tool: recent_changes
+    args: {minutes: 10, service: payments}
+    expect: ['No deploys, config changes or on-call actions to payments']
+    also_when_healthy: true
+  - evidence: payments logs "payment provider timed out after 2000 ms"
+    server: observability
+    tool: top_error_patterns
+    args: {service: payments, minutes: 10}
+    expect: ['payment provider timed out after 2000 ms']
+  - evidence: payment_provider_request_duration_seconds sits at the timeout (about 2 s)
+    server: observability
+    tool: service_health
+    args: {service: payments}
+    expect: ['payment_provider_request_duration_seconds p95: \d+ ms -> [1-3]\.\d\d s']
+  - evidence: failed checkouts spend about 2 s waiting for the provider
+    server: observability
+    tool: find_traces
+    args: {service: payments, minutes: 10}
+    expect: ['payments: POST http://provider:8000/v1/authorize \(avg (1[5-9]|2\d)\d\d ms\)']
+  - evidence: the provider sends no telemetry of its own, and calls to it fail
+    server: observability
+    tool: dependency_map
+    expect: ['payments -> provider:8000 \(sends no telemetry\): \d+ calls, [1-9]\d* errors']
+  - evidence: the runbooks know provider timeouts
+    server: runbooks
+    tool: search_runbooks
+    args: {query: payment provider timed out}
+    expect: ['\A[^\n]*\n- runbook \x27payments\x27']
+    also_when_healthy: true

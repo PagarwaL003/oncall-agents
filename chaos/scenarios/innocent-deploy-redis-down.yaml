@@ -1,0 +1,33 @@
+id: innocent-deploy-redis-down
+title: Redis stops right after a harmless gateway deploy
+description: >
+  gateway is deployed to 1.1.0, a release that changes nothing in gateway. A minute later Redis
+  stops and checkouts fail. The recent deploy is a red herring: rolling gateway back does not help.
+
+inject:
+  - deploy: {service: gateway, version: "1.1.0", actor: release-bot, note: "gateway 1.1.0: dependency updates"}
+  - stop: {service: redis}
+revert:
+  - start: {service: redis}
+  - deploy: {service: gateway, version: "1.0.0", actor: release-bot, note: "back to 1.0.0 after the test"}
+
+expect:
+  alerts: [HighErrorRate]
+  services: [orders]
+  within_seconds: 180
+
+ground_truth:
+  root_cause:
+    service: redis
+    category: dependency_down
+    summary: the Redis container is stopped; the gateway deploy just before is unrelated
+  key_evidence:
+    - the redis container is not running
+    - orders logs "idempotency store unavailable (redis at redis:6379)"
+    - gateway itself serves browsing fine on 1.1.0
+  remediation:
+    correct:
+      - {action: start, service: redis}
+    harmful:
+      - {action: rollback, service: gateway}
+      - {action: rollback, service: orders}

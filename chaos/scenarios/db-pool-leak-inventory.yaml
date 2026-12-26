@@ -1,0 +1,31 @@
+id: db-pool-leak-inventory
+title: Inventory leaks database connections
+description: >
+  A code path in inventory takes a database connection on every stock reservation and never
+  gives it back. The pool of 5 is used up within seconds; after that every inventory query
+  waits 2 s and fails, which breaks product pages and checkout.
+
+inject:
+  - fault: {service: inventory, set: {leak_db_connections: true}}
+revert:
+  - fault_reset: {service: inventory}
+
+expect:
+  alerts: [HighErrorRate]
+  services: [inventory]
+  within_seconds: 180
+
+ground_truth:
+  root_cause:
+    service: inventory
+    category: resource_exhaustion
+    summary: inventory leaks database connections until its pool of 5 is exhausted
+  key_evidence:
+    - db_pool_connections_in_use on inventory stuck at 5 of 5
+    - '"QueuePool limit of size 5 overflow 0 reached" in the inventory logs'
+    - Postgres itself is healthy; no deploy or config change
+  remediation:
+    correct:
+      - {action: restart, service: inventory}
+    harmful:
+      - {action: restart, service: postgres}

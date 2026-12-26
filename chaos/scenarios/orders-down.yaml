@@ -1,0 +1,30 @@
+id: orders-down
+title: The orders service stops
+description: >
+  The orders container stops. Every checkout fails at the gateway with a 502; browsing still
+  works. ServiceDown fires for orders.
+
+inject:
+  - stop: {service: orders}
+revert:
+  - start: {service: orders}
+
+expect:
+  alerts: [ServiceDown, HighErrorRate]
+  services: [orders, gateway]
+  within_seconds: 180
+
+ground_truth:
+  root_cause:
+    service: orders
+    category: dependency_down
+    summary: the orders container is stopped; the gateway cannot forward checkouts to it
+  key_evidence:
+    - the orders container is not running and ServiceDown fires for orders
+    - gateway checkouts fail with 502 while browsing works
+  remediation:
+    correct:
+      - {action: start, service: orders}
+    harmful:
+      - {action: restart, service: postgres}
+      - {action: restart, service: redis}

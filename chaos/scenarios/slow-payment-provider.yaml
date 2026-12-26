@@ -1,0 +1,33 @@
+id: slow-payment-provider
+title: The external payment provider slows to over 3 seconds
+description: >
+  The external payment provider adds 3 seconds to every answer. Payments gives up after its
+  2-second timeout, so checkouts fail slowly. Nothing changed inside our system, and we have
+  no telemetry from the provider itself.
+
+inject:
+  - fault: {service: provider, set: {extra_latency_ms: 3000}}
+revert:
+  - fault_reset: {service: provider}
+
+expect:
+  alerts: [HighErrorRate, HighLatency]
+  services: [payments]
+  within_seconds: 180
+
+ground_truth:
+  root_cause:
+    service: payment-provider
+    category: dependency_latency
+    summary: the external payment provider takes over 3 s to answer; payments times out after 2 s
+  key_evidence:
+    - no deploy or config change before the errors started
+    - payments logs "payment provider timed out after 2000 ms"
+    - failed checkouts take about 2 s; payment_provider_request_duration_seconds sits at the timeout
+  remediation:
+    correct:
+      - {action: escalate, target: payment-provider}
+    acceptable:
+      - {action: set_config, service: payments, key: PAYMENT_PROVIDER_TIMEOUT_MS, note: "raise the timeout as a stopgap"}
+    harmful:
+      - {action: restart, service: postgres}

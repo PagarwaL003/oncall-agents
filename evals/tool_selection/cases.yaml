@@ -1,0 +1,277 @@
+# Tool-selection eval cases (read by harness.py). Each case is one on-call request and the tools
+# that answer it, the best first; a model passes when its first tool call is one of them. `args`
+# pins key arguments of the best tool (acceptable values, compared case-insensitively); they are
+# graded only when the model chose that tool. A tool's arguments the case does not pin are free.
+#
+# Every tool is the best answer to two cases: one asked directly, one indirectly (the request
+# describes a situation and leaves the tool to be inferred). The splits are stratified: each holds
+# one case per tool, half of them direct. Only dev cases may guide changes to the tool
+# descriptions; test cases are held out to show whether a change generalizes.
+#
+# The cases were written without seeing the tool descriptions, then checked against them by a
+# second reviewer: argument names and values are valid, look-alike tools (restart vs start,
+# get_runbook vs search_runbooks, list_containers vs container_logs, ...) are tested both ways,
+# and no request shares a three-word phrase with its best tool's description.
+
+- id: get-alerts-direct
+  split: dev
+  request: "what alerts are firing rn?"
+  tools: [get_alerts]
+- id: get-alerts-indirect
+  split: test
+  request: "is HighLatency still going or did it clear on its own?"
+  tools: [get_alerts]
+
+- id: service-overview-direct
+  split: test
+  request: "quick status on every service pls: error rate, latency, traffic and what version each one's on"
+  tools: [service_overview]
+- id: service-overview-indirect
+  split: dev
+  request: "ppl on twitter are saying chekout is broken. Is it actually us, and if so which part of the shop is unhappy?"
+  tools: [service_overview, get_alerts]
+
+- id: service-health-direct
+  split: dev
+  request: "drill into payments for me: which endpoints are erroring or slow, and is it leaking memory?"
+  tools: [service_health]
+  args:
+    service: "payments"
+- id: service-health-indirect
+  split: test
+  request: "orders looks off. When exactly did it start going bad, and is it every endpoint or just one?"
+  tools: [service_health]
+  args:
+    service: "orders"
+
+- id: search-logs-direct
+  split: test
+  request: "pull the ERROR-level logs from inventory that mention 'deadlock'"
+  tools: [search_logs]
+  args:
+    service: "inventory"
+    contains: "deadlock"
+    level: "error"
+- id: search-logs-indirect
+  split: dev
+  request: "customer swears order 88213 went through but it's not in their account. anything about it in orders around 14:05?"
+  tools: [search_logs]
+  args:
+    service: "orders"
+    contains: ["88213", "order 88213"]
+
+- id: top-error-patterns-direct
+  split: dev
+  request: "most common errors over the last 30 min, with counts?"
+  tools: [top_error_patterns]
+  args:
+    minutes: "30"
+- id: top-error-patterns-indirect
+  split: test
+  request: "logs are a firehose rn. what's actually in there? which errors are new and when did each one kick off?"
+  tools: [top_error_patterns]
+
+- id: find-traces-direct
+  split: test
+  request: "grab a few failed traces from payments and show me where they actually break"
+  tools: [find_traces]
+  args:
+    service: "payments"
+- id: find-traces-indirect
+  split: dev
+  request: "POST /checkout on gateway went from ~300ms to 4s p99 in the last 20 min. What are those slow requests actually spending the 4 seconds on?"
+  tools: [find_traces, dependency_map]
+  args:
+    service: "gateway"
+
+- id: get-trace-direct
+  split: dev
+  request: "open trace a3f1c9e07b5d4e2f8c6a1b9d0e7f3c25"
+  tools: [get_trace]
+  args:
+    trace_id: "a3f1c9e07b5d4e2f8c6a1b9d0e7f3c25"
+- id: get-trace-indirect
+  split: test
+  request: "Customer got a 502 on checkout and support pasted this from the error page: 9e2b7d41c0a85f36e1d4b7290c3a8f6e. Where did that request die?"
+  tools: [get_trace, search_logs]
+  args:
+    trace_id: "9e2b7d41c0a85f36e1d4b7290c3a8f6e"
+
+- id: dependency-map-direct
+  split: test
+  request: "show me the service call graph, with error rate and latency on every edge"
+  tools: [dependency_map]
+- id: dependency-map-indirect
+  split: dev
+  request: "thinking about restarting redis. who's going to feel it, ie which services actually talk to it?"
+  tools: [dependency_map]
+
+- id: query-promql-direct
+  split: dev
+  request: "run this against prometheus: sum(rate(http_requests_total{service=\"orders\",status=~\"5..\"}[5m]))"
+  tools: [query_promql]
+  args:
+    query: "sum(rate(http_requests_total{service=\"orders\",status=~\"5..\"}[5m]))"
+- id: query-promql-indirect
+  split: test
+  request: "how does gateway's 5xx rate right now compare w/ the same time yesterday?"
+  tools: [query_promql]
+
+- id: list-containers-direct
+  split: test
+  request: "docker ps? want to see what's running, what's exited and whether anything's been restarting"
+  tools: [list_containers]
+- id: list-containers-indirect
+  split: dev
+  request: "redis keeps bouncing. is it up at the moment, and how many times has it restarted?"
+  tools: [list_containers]
+
+- id: recent-changes-direct
+  split: dev
+  request: "did anyone deploy or touch config in the last 6 hours?"
+  tools: [recent_changes]
+  args:
+    minutes: "360"
+- id: recent-changes-indirect
+  split: test
+  request: "errors on orders started at 14:02 on the dot. did somebody ship or change somethign right around then?"
+  tools: [recent_changes]
+
+- id: get-config-direct
+  split: test
+  request: "show me orders' config: what version is it on, and what's DB_POOL_SIZE set to right now?"
+  tools: [get_config]
+  args:
+    service: "orders"
+- id: get-config-indirect
+  split: dev
+  request: "payments seems to give up on the provider way too fast. How long are we actually letting those calls run before we bail?"
+  tools: [get_config]
+  args:
+    service: "payments"
+
+- id: container-logs-direct
+  split: dev
+  request: "docker logs redis, last 200 lines"
+  tools: [container_logs]
+  args:
+    service: "redis"
+    lines: "200"
+- id: container-logs-indirect
+  split: test
+  request: "orders keeps saying it can't get a db connection. Is postgres itself complaining about anything, like too many clients or auth failures?"
+  tools: [container_logs]
+  args:
+    service: "postgres"
+
+- id: restart-service-direct
+  split: test
+  request: "restart gateway pls"
+  tools: [restart_service]
+  args:
+    service: "gateway"
+- id: restart-service-indirect
+  split: dev
+  request: "pg is back but orders is still clinging to its dead connections and won't recover by itself. It's still up, it just needs to start over clean."
+  tools: [restart_service]
+  args:
+    service: "orders"
+
+- id: start-service-direct
+  split: dev
+  request: "redis container's stopped. start it"
+  tools: [start_service]
+  args:
+    service: "redis"
+- id: start-service-indirect
+  split: test
+  request: "ServiceDown fired for inventory and docker shows it Exited (137) since 02:10, nobody brought it back. get it running again pls"
+  tools: [start_service]
+  args:
+    service: "inventory"
+
+- id: rollback-service-direct
+  split: test
+  request: "roll orders back to the previous release"
+  tools: [rollback_service]
+  args:
+    service: "orders"
+- id: rollback-service-indirect
+  split: dev
+  request: "payments errors started the minute 1.1.0 went out. Just go back to 1.0.0 for now, we'll debug it tomorrow."
+  tools: [rollback_service]
+  args:
+    service: "payments"
+
+- id: update-config-direct
+  split: dev
+  request: "someone bumped PAYMENT_PROVIDER_TIMEOUT_MS on payments last night and it made things worse. Undo that, we want the default timeout again."
+  tools: [update_config]
+  args:
+    service: "payments"
+    key: "PAYMENT_PROVIDER_TIMEOUT_MS"
+    value: ""  # an empty value resets a setting to its default
+- id: update-config-indirect
+  split: test
+  request: "inventory keeps timing out waiting for a db connection at this traffic level. Give it more connections, 25 should be plenty."
+  tools: [update_config, get_config]
+  args:
+    service: "inventory"
+    value: "25"
+
+- id: search-runbooks-direct
+  split: test
+  request: "check the runbooks for anything about 'too many connections'"
+  tools: [search_runbooks]
+  args:
+    query: "too many connections"
+- id: search-runbooks-indirect
+  split: dev
+  request: "payments is logging 'provider returned 429 Too Many Requests' all over the place. Have we hit this before? What did we do about it?"
+  tools: [search_runbooks]
+
+- id: get-runbook-direct
+  split: dev
+  request: "pull up the inventory runbook"
+  tools: [get_runbook]
+  args:
+    name: "inventory"
+- id: get-runbook-indirect
+  split: test
+  request: "HighErrorRate just paged me for the first time. What are we supposed to do when that one fires?"
+  tools: [get_runbook, search_runbooks]
+  args:
+    name: ["HighErrorRate", "high-error-rate"]
+
+- id: list-incidents-direct
+  split: test
+  request: "what incidents have we had over the last few months?"
+  tools: [list_incidents]
+- id: list-incidents-indirect
+  split: dev
+  request: "what was the id of that disk-full thing on orders back in october? need it for the writeup"
+  tools: [list_incidents, search_runbooks]
+
+- id: get-postmortem-direct
+  split: dev
+  request: "pull up the postmortem for 2026-09-14-catalogue-cache-stampede"
+  tools: [get_postmortem]
+  args:
+    incident_id: "2026-09-14-catalogue-cache-stampede"
+- id: get-postmortem-indirect
+  split: test
+  request: "what was the root cause of 2026-10-03-orders-disk-full again, and what did we say we'd change afterwards?"
+  tools: [get_postmortem]
+  args:
+    incident_id: "2026-10-03-orders-disk-full"
+
+- id: save-postmortem-direct
+  split: test
+  request: "Incident's over, file the postmortem. Orders' DB_POOL_SIZE got cut from 20 to 5 in a config change at 09:40, the pool ran dry when lunch traffic hit at 12:05 and checkouts started failing, we set it back to 20 at 15:10 and errors were gone by 15:14. Call it major."
+  tools: [save_postmortem]
+  args:
+    severity: "major"
+- id: save-postmortem-indirect
+  split: dev
+  request: "All green for half an hour, I'm calling it. Let's get this one written down properly so the next on-call isn't starting from zero: payments 1.1.0 went out at 15:50 and broke the provider calls, we rolled back to 1.0.0 at 16:20 and it recovered by 16:25."
+  tools: [save_postmortem]

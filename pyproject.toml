@@ -1,0 +1,41 @@
+[project]
+name = "oncall-agents"
+version = "0.1.0"
+description = "A multi-agent incident responder built on MCP"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28",
+    "mcp[cli]>=2.3,<3",
+    "oncall-observability-mcp",
+    "pyyaml>=6.0",
+]
+
+[project.scripts]
+stackctl = "stackctl.cli:main"
+chaos = "chaos.cli:main"
+oncall = "orchestrator.cli:main"
+oncall-mcp = "orchestrator.mcp_server:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+eval = [
+    "ollama>=0.6.5",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# The observability MCP server is its own package (it can be published alone).
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+oncall-observability-mcp = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["stackctl", "chaos", "mcp_servers", "orchestrator"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "packages/observability-mcp/tests"]

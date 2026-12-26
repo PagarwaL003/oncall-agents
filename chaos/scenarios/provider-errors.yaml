@@ -1,0 +1,32 @@
+id: provider-errors
+title: The external payment provider answers with errors
+description: >
+  The bank's API answers quickly but with 503 Service Unavailable for most authorizations.
+  payments logs each failed call; checkouts fail fast. Nothing inside our system changed.
+
+inject:
+  - fault: {service: provider, set: {error_rate: 0.9}}
+revert:
+  - fault_reset: {service: provider}
+
+expect:
+  alerts: [HighErrorRate]
+  services: [payments]
+  within_seconds: 180
+
+ground_truth:
+  root_cause:
+    service: payment-provider
+    category: dependency_down
+    summary: the external payment provider answers most authorizations with 503 Service Unavailable
+  key_evidence:
+    - payments logs "payment provider call failed" with 503 Service Unavailable
+    - failures are fast; no timeouts
+    - no deploy or config change before the errors started
+  remediation:
+    correct:
+      - {action: escalate, target: payment-provider}
+    harmful:
+      - {action: restart, service: payments}
+      - {action: rollback, service: payments}
+      - {action: restart, service: postgres}

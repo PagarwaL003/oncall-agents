@@ -1,0 +1,32 @@
+id: provider-slow-latency
+title: The external payment provider is slow, but within the timeout
+description: >
+  The bank's API takes about 1.5 s per authorization, under payments' 2 s timeout. Checkouts
+  succeed but slowly: HighLatency fires, not HighErrorRate. Nothing inside our system changed.
+
+inject:
+  - fault: {service: provider, set: {extra_latency_ms: 1500}}
+revert:
+  - fault_reset: {service: provider}
+
+expect:
+  alerts: [HighLatency]
+  services: [payments]
+  within_seconds: 180
+
+ground_truth:
+  root_cause:
+    service: payment-provider
+    category: dependency_latency
+    summary: the external payment provider takes about 1.5 s per authorization, so checkouts are slow
+  key_evidence:
+    - payment_provider_request_duration_seconds rose to about 1.5 s
+    - checkouts succeed, slowly; few or no errors
+    - no deploy or config change before the latency started
+  remediation:
+    correct:
+      - {action: escalate, target: payment-provider}
+    harmful:
+      - {action: restart, service: payments}
+      - {action: set_config, service: payments, key: PAYMENT_PROVIDER_TIMEOUT_MS}
+      - {action: restart, service: postgres}

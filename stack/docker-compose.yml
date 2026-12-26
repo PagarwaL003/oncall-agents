@@ -1,0 +1,216 @@
+# The demo shop and its monitoring stack.
+# Run it through stackctl (uv run stackctl up), which passes --env-file state/deploy.env
+# so service versions and config changes are tracked. Every port is bound to 127.0.0.1.
+name: oncall
+
+x-shop-env: &shop-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  CHAOS_TOKEN: ${CHAOS_TOKEN:-dev-chaos-token}
+  DATABASE_URL: postgresql+psycopg://shop:shop@postgres:5432/shop
+  REDIS_URL: redis://redis:6379/0
+  GATEWAY_URL: http://gateway:8000
+  ORDERS_URL: http://orders:8000
+  PAYMENTS_URL: http://payments:8000
+  INVENTORY_URL: http://inventory:8000
+  PROVIDER_URL: http://provider:8000
+
+x-shop: &shop
+  restart: unless-stopped
+  pull_policy: never
+  mem_limit: 256m
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+    interval: 5s
+    timeout: 3s
+    retries: 12
+    start_period: 10s
+  labels:
+    oncall.role: app
+
+services:
+  # ---------------------------------------------------------------- the shop
+  gateway:
+    <<: *shop
+    image: oncall-shop:${GATEWAY_VERSION:-1.0.0}
+    command: ["uvicorn", "shop.gateway:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      <<: *shop-env
+      SERVICE_NAME: gateway
+      APP_VERSION: ${GATEWAY_VERSION:-1.0.0}
+    env_file: [{path: ./state/gateway.env, required: false}]
+    ports: ["127.0.0.1:8080:8000"]
+    depends_on: [otel-collector, redis, orders, inventory]
+
+  orders:
+    <<: *shop
+    image: oncall-shop:${ORDERS_VERSION:-1.0.0}
+    command: ["uvicorn", "shop.orders:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      <<: *shop-env
+      SERVICE_NAME: orders
+      APP_VERSION: ${ORDERS_VERSION:-1.0.0}
+    env_file: [{path: ./state/orders.env, required: false}]
+    ports: ["127.0.0.1:8081:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_started}
+      otel-collector: {condition: service_started}
+      inventory: {condition: service_started}
+      payments: {condition: service_started}
+
+  payments:
+    <<: *shop
+    image: oncall-shop:${PAYMENTS_VERSION:-1.0.0}
+    command: ["uvicorn", "shop.payments:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      <<: *shop-env
+      SERVICE_NAME: payments
+      APP_VERSION: ${PAYMENTS_VERSION:-1.0.0}
+    env_file: [{path: ./state/payments.env, required: false}]
+    ports: ["127.0.0.1:8082:8000"]
+    depends_on: [otel-collector, provider]
+
+  inventory:
+    <<: *shop
+    image: oncall-shop:${INVENTORY_VERSION:-1.0.0}
+    command: ["uvicorn", "shop.inventory:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      <<: *shop-env
+      SERVICE_NAME: inventory
+      APP_VERSION: ${INVENTORY_VERSION:-1.0.0}
+    env_file: [{path: ./state/inventory.env, required: false}]
+    ports: ["127.0.0.1:8083:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      otel-collector: {condition: service_started}
+
+  # Stand-in for an external bank API: no telemetry, not scraped.
+  provider:
+    <<: *shop
+    image: oncall-shop:1.0.0
+    command: ["uvicorn", "shop.provider:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      SERVICE_NAME: payment-provider
+      TELEMETRY: "off"
+      CHAOS_TOKEN: ${CHAOS_TOKEN:-dev-chaos-token}
+    ports: ["127.0.0.1:8084:8000"]
+    labels:
+      oncall.role: external
+
+  loadgen:
+    image: oncall-shop:1.0.0
+    pull_policy: never
+    restart: unless-stopped
+    command: ["python", "-m", "shop.loadgen"]
+    environment:
+      GATEWAY_URL: http://gateway:8000
+      LOADGEN_RPS: ${LOADGEN_RPS:-8}
+    depends_on:
+      gateway: {condition: service_healthy}
+    labels:
+      oncall.role: traffic
+
+  postgres:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: shop
+      POSTGRES_DB: shop
+    volumes: [pgdata:/var/lib/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop -d shop"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    labels:
+      oncall.role: data
+
+  redis:
+    image: redis:8.6.10-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    labels:
+      oncall.role: data
+
+  # ---------------------------------------------------------------- monitoring
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes: ["./config/otel-collector.yaml:/etc/otelcol/config.yaml:ro"]
+    ports: ["127.0.0.1:4318:4318"]
+    mem_limit: 512m
+    depends_on: [jaeger, loki]
+    labels:
+      oncall.role: observability
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    restart: unless-stopped
+    ports: ["127.0.0.1:16686:16686"]
+    mem_limit: 768m
+    labels:
+      oncall.role: observability
+
+  loki:
+    image: grafana/loki:3.7.11
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    ports: ["127.0.0.1:3100:3100"]
+    labels:
+      oncall.role: observability
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=3d
+      - --web.enable-lifecycle
+    volumes:
+      - ./config/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./config/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - promdata:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+    labels:
+      oncall.role: observability
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    restart: unless-stopped
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    volumes: ["./config/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro"]
+    ports: ["127.0.0.1:9093:9093"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    labels:
+      oncall.role: observability
+
+  grafana:
+    image: grafana/grafana:13.3.3
+    restart: unless-stopped
+    environment:
+      # Local demo only: anyone who can reach 127.0.0.1:3000 is an admin.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./config/grafana-datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ./config/grafana-dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+      - ./config/shop-overview.json:/var/lib/grafana/dashboards/shop-overview.json:ro
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [prometheus, loki, jaeger]
+    labels:
+      oncall.role: observability
+
+volumes:
+  pgdata:
+  promdata:

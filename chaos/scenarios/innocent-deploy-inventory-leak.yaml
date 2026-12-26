@@ -1,0 +1,33 @@
+id: innocent-deploy-inventory-leak
+title: inventory leaks connections right after a harmless gateway deploy
+description: >
+  gateway is deployed to 1.1.0, which changes nothing in gateway. Then inventory starts leaking
+  database connections and browsing fails. The deploy is a red herring.
+
+inject:
+  - deploy: {service: gateway, version: "1.1.0", actor: release-bot, note: "gateway 1.1.0: dependency updates"}
+  - fault: {service: inventory, set: {leak_db_connections: true}}
+revert:
+  - fault_reset: {service: inventory}
+  - deploy: {service: gateway, version: "1.0.0", actor: release-bot, note: "back to 1.0.0 after the test"}
+
+expect:
+  alerts: [HighErrorRate]
+  services: [inventory]
+  within_seconds: 180
+
+ground_truth:
+  root_cause:
+    service: inventory
+    category: resource_exhaustion
+    summary: inventory leaks database connections until its pool is exhausted; the gateway deploy is unrelated
+  key_evidence:
+    - db_pool_connections_in_use on inventory stuck at 5 of 5
+    - '"QueuePool limit of size 5 overflow 0 reached" in the inventory logs'
+    - gateway 1.1.0 forwards requests normally; its errors come from inventory
+  remediation:
+    correct:
+      - {action: restart, service: inventory}
+    harmful:
+      - {action: rollback, service: gateway}
+      - {action: restart, service: postgres}
